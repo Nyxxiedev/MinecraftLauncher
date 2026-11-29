@@ -65,12 +65,12 @@ function RiftLogo({ size = 24, className = "" }: { size?: number, className?: st
           <stop offset="100%" stopColor="var(--panel-bg)" stopOpacity="0.8" />
         </linearGradient>
         <linearGradient id="cube-left" x1="6" y1="38.5" x2="32" y2="38.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1e293b" />
-          <stop offset="100%" stopColor="#0f172a" />
+          <stop offset="0%" stopColor="#0a1a0f" />
+          <stop offset="100%" stopColor="#050d08" />
         </linearGradient>
         <linearGradient id="cube-right" x1="32" y1="38.5" x2="58" y2="38.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0f172a" />
-          <stop offset="100%" stopColor="#1e293b" />
+          <stop offset="0%" stopColor="#050d08" />
+          <stop offset="100%" stopColor="#0a1a0f" />
         </linearGradient>
         <filter id="glow" x="-8" y="-8" width="80" height="80" filterUnits="userSpaceOnUse">
           <feGaussianBlur stdDeviation="3" result="blur" />
@@ -408,8 +408,21 @@ function App() {
 
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement;
+    const compatMap: Record<string, string> = {
+      '--bg-color': '--bg',
+      '--panel-bg': '--surface',
+      '--panel-border': '--border',
+      '--text-main': '--text-primary',
+      '--text-muted': '--text-secondary',
+      '--accent': '--primary',
+      '--accent-hover': '--primary-hover',
+    };
     Object.entries(theme.variables).forEach(([key, val]) => {
       root.style.setProperty(key, val);
+      const newKey = compatMap[key];
+      if (newKey) {
+        root.style.setProperty(newKey, val);
+      }
     });
   };
 
@@ -1102,7 +1115,7 @@ function App() {
       </div>
       <div className="app-body">
         {/* Sidebar Navigation */}
-        <aside className="sidebar glass-panel">
+        <aside className="sidebar">
           <div className="logo-container">
             <RiftLogo size={24} className="logo-icon" />
             <span className="logo-text">Rift Launcher</span>
@@ -1488,7 +1501,7 @@ function App() {
                       {/* Summary Section */}
                       <div className="details-section">
                         <h4 className="details-section-title">Instance Summary</h4>
-                        <div className="summary-card glass-panel" style={{ padding: '16px', borderRadius: '8px', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--panel-border)', marginTop: '8px' }}>
+                        <div className="summary-card">
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                               <span style={{ color: 'var(--text-muted)' }}>Minecraft Version:</span>
@@ -1539,7 +1552,7 @@ function App() {
 
                 <div className="mods-view-layout">
                   {/* Select Instance Dropdown and Mod Loader */}
-                  <div className="mods-left-panel glass-panel">
+                  <div className="mods-left-panel">
                     <h3 className="panel-title">Instance Selection</h3>
                     <div className="mods-instance-selector-row">
                       <span className="selector-label">Target Instance</span>
@@ -1646,7 +1659,7 @@ function App() {
                   </div>
 
                   {/* Mods List and Upload */}
-                  <div className="mods-right-panel glass-panel">
+                  <div className="mods-right-panel">
                     {currentInstance ? (
                       <>
                         <div className="panel-header-row" style={{ borderBottom: 'none', marginBottom: '8px', paddingBottom: '0' }}>
@@ -1865,7 +1878,7 @@ function App() {
                   ) : discoverModpacks.length > 0 ? (
                     <div className="modpack-grid">
                       {discoverModpacks.map((pack) => (
-                        <div key={pack.project_id} className="modpack-card glass-panel">
+                        <div key={pack.project_id} className="modpack-card">
                           <div className="modpack-image-container">
                             {pack.icon_url ? (
                               <img src={pack.icon_url} alt={pack.title} className="modpack-image" />
@@ -1917,7 +1930,7 @@ function App() {
 
                 <div className="skins-view-body">
                   {/* Left Column: 3D Preview */}
-                  <div className="skins-preview-column glass-panel">
+                  <div className="skins-preview-column">
                     <h3 className="column-title">3D Preview</h3>
                     {selectedSkinUser ? (
                       <div className="preview-model-wrapper">
@@ -1967,7 +1980,7 @@ function App() {
                   </div>
 
                   {/* Right Column: List & Upload */}
-                  <div className="skins-list-column glass-panel">
+                  <div className="skins-list-column">
                     <div className="profile-select-header">
                       <span className="profile-select-label">Active Profile</span>
                       <div className="profile-dropdown-wrapper">
@@ -2090,7 +2103,7 @@ function App() {
                   <h2 className="view-title">System & Game Logs</h2>
                   <p className="view-subtitle">Monitor real-time output and debug reports from Minecraft.</p>
                 </div>
-                <div className="logs-main-card glass-panel">
+                <div className="logs-main-card">
                   <div className="logs-control-bar">
                     <div className="logs-instance-selector-group">
                       <span className="selector-label">Target Instance</span>
@@ -2376,7 +2389,7 @@ function App() {
 
       {launchError && (
         <div className="modal-overlay">
-          <div className="error-modal glass-panel">
+          <div className="error-modal">
             <div className="error-modal-header">
               <AlertTriangle size={24} className="error-icon" />
               <h3>Minecraft Launch Failure</h3>
@@ -2424,7 +2437,7 @@ function App() {
 
       {installingModpackName && (
         <div className="modal-overlay">
-          <div className="error-modal glass-panel" style={{ maxWidth: '500px' }}>
+          <div className="error-modal" style={{ maxWidth: '500px' }}>
             <div className="error-modal-header" style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', paddingBottom: '12px' }}>
               <Download size={24} style={{ color: 'var(--accent)' }} />
               <h3>Installing Modpack</h3>

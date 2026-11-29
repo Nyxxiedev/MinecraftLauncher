@@ -1,0 +1,38 @@
+language: rust
+
+rust:
+  - stable
+
+cargo:
+  version: 1.95.0
+
+before_script:
+  - cd MinecraftLauncher
+
+install:
+  - npm install
+  - npm run build
+
+cache:
+  directories:
+    - $HOME/.cargo/registry
+    - $HOME/.cargo/git
+    - src-tauri/target
+
+before_cache:
+  - rm -rf $HOME/.cargo/registry/cache
+
+jobs:
+  include:
+    - os: linux
+      dist: xenial
+      sudo: true
+      env: NODE_VERSION=stable
+      install:
+        - nvm install $NODE_VERSION
+        - nvm use $NODE_VERSION
+        - npm install -g npm
+        - rustup component add rustfmt
+        - cargo install cargo-watch
+      script:
+        - npm run tauri build
