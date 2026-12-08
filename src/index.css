@@ -24,6 +24,9 @@
   --spacing-md: 16px;
   --spacing-lg: 24px;
   --spacing-xl: 40px;
+
+  --rail-width: 76px;
+  --play-dock-width: clamp(260px, 27vw, 330px);
 }
 
 * {

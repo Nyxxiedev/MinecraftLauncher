@@ -25,61 +25,15 @@ import {
   Download,
   Star,
   Image as ImageIcon,
-  Upload
+  Upload,
+  Flame
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./App.css";
 
 const appWindow = getCurrentWindow();
 
-function RiftLogo({ size = 24, className = "" }: { size?: number, className?: string }) {
-  return (
-    <svg 
-      width={size} 
-      height={size} 
-      viewBox="0 0 64 64" 
-      fill="none" 
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      style={{ overflow: 'visible' }}
-    >
-      <path d="M32 6L58 19L32 32L6 19L32 6Z" fill="url(#cube-top)" />
-      <path d="M6 19L32 32V58L6 45V19Z" fill="url(#cube-left)" />
-      <path d="M32 32L58 19V45L32 58V32Z" fill="url(#cube-right)" />
-      <path 
-        d="M32 6L32 58" 
-        stroke="var(--accent)" 
-        strokeWidth="4" 
-        strokeLinecap="round" 
-        filter="url(#glow)" 
-      />
-      <path 
-        d="M32 6L32 58" 
-        stroke="#ffffff" 
-        strokeWidth="1.5" 
-        strokeLinecap="round" 
-      />
-      <defs>
-        <linearGradient id="cube-top" x1="32" y1="6" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.4" />
-          <stop offset="100%" stopColor="var(--panel-bg)" stopOpacity="0.8" />
-        </linearGradient>
-        <linearGradient id="cube-left" x1="6" y1="38.5" x2="32" y2="38.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0a1a0f" />
-          <stop offset="100%" stopColor="#050d08" />
-        </linearGradient>
-        <linearGradient id="cube-right" x1="32" y1="38.5" x2="58" y2="38.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#050d08" />
-          <stop offset="100%" stopColor="#0a1a0f" />
-        </linearGradient>
-        <filter id="glow" x="-8" y="-8" width="80" height="80" filterUnits="userSpaceOnUse">
-          <feGaussianBlur stdDeviation="3" result="blur" />
-          <feComposite in="SourceGraphic" in2="blur" operator="over" />
-        </filter>
-      </defs>
-    </svg>
-  );
-}
+
 
 
 
@@ -110,6 +64,31 @@ interface Theme {
   variables: { [key: string]: string };
   is_custom: boolean;
 }
+
+const themeColor = (theme: Theme, keys: string[], fallback: string) => {
+  for (const key of keys) {
+    if (theme.variables[key]) return theme.variables[key];
+  }
+  return fallback;
+};
+
+const backgroundImages = import.meta.glob("./assets/backgrounds/*", {
+  eager: true,
+  query: "?url",
+  import: "default",
+}) as Record<string, string>;
+
+const backgroundList = Object.entries(backgroundImages)
+  .map(([path, url]) => ({
+    name: path
+      .split("/")
+      .pop()!
+      .replace(/\.[^.]+$/, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\b\w/g, c => c.toUpperCase()),
+    url,
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 interface SkinAvatarProps {
   username: string;
@@ -367,10 +346,47 @@ function App() {
   const [activeThemeName, setActiveThemeName] = useState("OLED Black");
   const [showUserSelector, setShowUserSelector] = useState(false);
 
+  // Navigation Rail States
+  const [railWidth, setRailWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("ember_rail_width"));
+    return Number.isFinite(saved) && saved >= 76 ? saved : 76;
+  });
+  const [railLabels, setRailLabels] = useState<boolean>(
+    () => localStorage.getItem("ember_rail_labels") === "true"
+  );
+
+  useEffect(() => {
+    localStorage.setItem("ember_rail_width", String(Math.round(railWidth)));
+  }, [railWidth]);
+
+  useEffect(() => {
+    localStorage.setItem("ember_rail_labels", String(railLabels));
+  }, [railLabels]);
+
+  const startRailResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = railWidth;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(280, Math.max(76, startWidth + ev.clientX - startX));
+      setRailWidth(next);
+      setRailLabels(next >= 140);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   // Logs & Error States
   const [logsText, setLogsText] = useState<string>("");
   const [launchError, setLaunchError] = useState<LaunchError | null>(null);
   const logsTerminalRef = useRef<HTMLDivElement>(null);
+  const logsPausedRef = useRef(false);
 
   // Skins Tab States
   const [selectedSkinUser, setSelectedSkinUser] = useState<User | null>(null);
@@ -399,12 +415,49 @@ function App() {
   const [installProgress, setInstallProgress] = useState<string>("");
 
   // Play Background States
-  const [playBgType, setPlayBgType] = useState<"none" | "panorama" | "custom">(
+  const [playBgType, setPlayBgType] = useState<"none" | "panorama" | "custom" | "image">(
     () => (localStorage.getItem("rift_play_bg_type") as any) || "panorama"
   );
   const [customBgData, setCustomBgData] = useState<string>(
     () => localStorage.getItem("rift_custom_bg") || ""
   );
+  const [selectedBgImage, setSelectedBgImage] = useState<string>(
+    () => localStorage.getItem("ember_bg_image") || backgroundList[0]?.url || "/panorama.jpg"
+  );
+
+  // In-app custom themes
+  const [customThemes, setCustomThemes] = useState<Theme[]>(() => {
+    try {
+      const saved = localStorage.getItem("ember_custom_themes");
+      return saved ? (JSON.parse(saved) as Theme[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customThemeName, setCustomThemeName] = useState("");
+  const [customThemeDraft, setCustomThemeDraft] = useState({
+    bg: "#0d1015",
+    surface: "#16181c",
+    border: "#2a2d34",
+    text: "#f5f6f7",
+    muted: "#9199a3",
+    accent: "#1bd96a",
+  });
+
+  const allThemes = [...themes, ...customThemes.filter(t => !themes.some(existing => existing.name === t.name))];
+
+  useEffect(() => {
+    localStorage.setItem("ember_custom_themes", JSON.stringify(customThemes));
+  }, [customThemes]);
+
+  useEffect(() => {
+    localStorage.setItem("ember_bg_image", selectedBgImage);
+  }, [selectedBgImage]);
+
+  useEffect(() => {
+    const custom = customThemes.find(t => t.name === activeThemeName);
+    if (custom) applyTheme(custom);
+  }, [customThemes, activeThemeName]);
 
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement;
@@ -431,10 +484,11 @@ function App() {
     invoke<any>("get_settings").then(settings => {
       const themeName = settings.active_theme || "OLED Black";
       setActiveThemeName(themeName);
-      
+
       invoke<Theme[]>("get_themes").then(res => {
         setThemes(res);
-        const active = res.find(t => t.name === themeName);
+        const active = res.find(t => t.name === themeName)
+          || customThemes.find(t => t.name === themeName);
         if (active) {
           applyTheme(active);
         }
@@ -536,6 +590,22 @@ function App() {
   }, [currentInstance?.name, activeTab]);
 
   useEffect(() => {
+    if (activeTab === "logs" && !currentInstance && instances.length > 0) {
+      setCurrentInstance(instances[0]);
+    }
+  }, [activeTab, currentInstance, instances]);
+
+  useEffect(() => {
+    if (activeTab !== "logs" || !currentInstance) return;
+    logsPausedRef.current = false;
+    fetchLogs(currentInstance.name);
+    const id = window.setInterval(() => {
+      if (!logsPausedRef.current) fetchLogs(currentInstance.name);
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [activeTab, currentInstance?.name]);
+
+  useEffect(() => {
     if (logsTerminalRef.current) {
       logsTerminalRef.current.scrollTop = logsTerminalRef.current.scrollHeight;
     }
@@ -623,7 +693,7 @@ function App() {
     }
   };
 
-  const handleBgTypeChange = (type: "none" | "panorama" | "custom") => {
+  const handleBgTypeChange = (type: "none" | "panorama" | "custom" | "image") => {
     setPlayBgType(type);
     localStorage.setItem("rift_play_bg_type", type);
   };
@@ -653,14 +723,23 @@ function App() {
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUsername.trim()) return;
+    const name = newUsername.trim();
+    if (!name) return;
+    if (users.some(u => u.username.toLowerCase() === name.toLowerCase())) {
+      setStatusMsg(`Account '${name}' already exists.`);
+      return;
+    }
     try {
-      const user = await invoke<User>("add_offline_user", { username: newUsername.trim() });
-      setUsers([...users, user]);
+      const user = await invoke<User>("add_offline_user", { username: name });
+      const next = [...users, user];
+      setUsers(next);
       setCurrentUser(user);
+      setSelectedSkinUser(user);
+      setSelectedSkinName(user.active_skin || null);
       setIsAddingUser(false);
+      setShowUserSelector(false);
       setNewUsername("");
-      setStatusMsg(`Added and switched to user '${user.username}'`);
+      setStatusMsg(`Added account '${user.username}'.`);
     } catch (err) {
       console.error(err);
       setStatusMsg(`Failed to add user: ${err}`);
@@ -669,11 +748,7 @@ function App() {
 
   const handleDeleteUser = async (username: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (users.length <= 1) {
-      setStatusMsg("You must keep at least one user account.");
-      return;
-    }
-    if (!window.confirm(`Remove user account '${username}'?`)) {
+    if (!window.confirm(`Remove account '${username}'?`)) {
       return;
     }
     try {
@@ -681,9 +756,14 @@ function App() {
       const filtered = users.filter(u => u.username !== username);
       setUsers(filtered);
       if (currentUser?.username === username) {
-        setCurrentUser(filtered[0]);
+        setCurrentUser(filtered[0] || null);
       }
-      setStatusMsg(`Removed user account '${username}'`);
+      if (selectedSkinUser?.username === username) {
+        const next = filtered[0] || null;
+        setSelectedSkinUser(next);
+        setSelectedSkinName(next?.active_skin || null);
+      }
+      setStatusMsg(`Removed account '${username}'.`);
     } catch (err) {
       console.error(err);
       setStatusMsg(`Error: ${err}`);
@@ -747,11 +827,11 @@ function App() {
 
   const handleThemeChange = async (themeName: string) => {
     setActiveThemeName(themeName);
-    const theme = themes.find(t => t.name === themeName);
+    const theme = allThemes.find(t => t.name === themeName) || themes.find(t => t.name === themeName);
     if (theme) {
       applyTheme(theme);
     }
-    
+
     try {
       const globalSettings = await invoke<any>("get_settings");
       globalSettings.active_theme = themeName;
@@ -1097,8 +1177,8 @@ function App() {
     <div className="app-container">
       <div className="title-bar" data-tauri-drag-region>
         <div className="title-bar-left">
-          <RiftLogo size={16} className="title-bar-icon" />
-          <span>Rift Launcher</span>
+          <Flame size={15} className="title-bar-icon" fill="currentColor" />
+          <span>Ember Launcher</span>
         </div>
         <div className="title-bar-drag-area" data-tauri-drag-region />
         <div className="title-bar-right">
@@ -1115,16 +1195,21 @@ function App() {
       </div>
       <div className="app-body">
         {/* Sidebar Navigation */}
-        <aside className="sidebar">
+        <aside
+          className={`sidebar ${railWidth >= 140 ? "show-labels" : ""}`}
+          style={{ width: railWidth, flexBasis: railWidth }}
+        >
           <div className="logo-container">
-            <RiftLogo size={24} className="logo-icon" />
-            <span className="logo-text">Rift Launcher</span>
+            <Flame size={26} className="logo-icon" fill="currentColor" />
+            <span className="logo-text">Ember</span>
           </div>
 
           <nav className="nav-links">
             <div 
               className={`nav-item ${activeTab === 'play' ? 'active' : ''}`}
               onClick={() => setActiveTab('play')}
+              title="Play"
+              aria-label="Play"
             >
               <Play className="nav-icon" />
               <span>Play</span>
@@ -1132,6 +1217,8 @@ function App() {
             <div 
               className={`nav-item ${activeTab === 'instances' ? 'active' : ''}`}
               onClick={() => setActiveTab('instances')}
+              title="Instances"
+              aria-label="Instances"
             >
               <Library className="nav-icon" />
               <span>Instances</span>
@@ -1139,6 +1226,8 @@ function App() {
             <div 
               className={`nav-item ${activeTab === 'mods' ? 'active' : ''}`}
               onClick={() => setActiveTab('mods')}
+              title="Mods"
+              aria-label="Mods"
             >
               <Wrench className="nav-icon" />
               <span>Mods</span>
@@ -1146,6 +1235,8 @@ function App() {
             <div 
               className={`nav-item ${activeTab === 'skins' ? 'active' : ''}`}
               onClick={() => setActiveTab('skins')}
+              title="Skins"
+              aria-label="Skins"
             >
               <User className="nav-icon" />
               <span>Skins</span>
@@ -1153,6 +1244,8 @@ function App() {
             <div 
               className={`nav-item ${activeTab === 'discover' ? 'active' : ''}`}
               onClick={() => setActiveTab('discover')}
+              title="Discover"
+              aria-label="Discover"
             >
               <Compass className="nav-icon" />
               <span>Discover</span>
@@ -1165,6 +1258,8 @@ function App() {
                   fetchLogs(currentInstance.name);
                 }
               }}
+              title="Logs"
+              aria-label="Logs"
             >
               <Terminal className="nav-icon" />
               <span>Logs</span>
@@ -1172,6 +1267,8 @@ function App() {
             <div 
               className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
               onClick={() => setActiveTab('settings')}
+              title="Settings"
+              aria-label="Settings"
             >
               <Settings className="nav-icon" />
               <span>Settings</span>
@@ -1182,6 +1279,10 @@ function App() {
           <div className="user-section-container">
             {showUserSelector && !isAddingUser && (
               <div className="user-selector-popover">
+                <div className="user-selector-head">
+                  <span className="user-selector-title">Accounts</span>
+                  <span className="user-selector-count">{users.length}</span>
+                </div>
                 <div className="user-selector-list">
                   {users.map(u => (
                     <div 
@@ -1200,7 +1301,9 @@ function App() {
                         <SkinAvatar username={u.username} activeSkin={u.active_skin} size={24} className="avatar-small" />
                         <div className="user-selector-info">
                           <span className="user-selector-name">{u.username}</span>
-                          <span className="user-selector-status">Offline</span>
+                          <span className="user-selector-status">
+                            {currentUser?.username === u.username ? 'Active · Offline' : 'Offline'}
+                          </span>
                         </div>
                         <button 
                           className="delete-user-btn" 
@@ -1262,24 +1365,33 @@ function App() {
 
             {isAddingUser ? (
               <form onSubmit={handleAddUser} className="add-user-form">
-                <input 
-                  type="text" 
-                  placeholder="Username..." 
-                  value={newUsername}
-                  onChange={e => setNewUsername(e.target.value)}
-                  autoFocus
-                  className="user-input"
-                />
-                <button type="submit" className="add-user-btn submit">
-                  <Check size={16} />
-                </button>
-                <button 
-                  type="button" 
-                  className="add-user-btn cancel"
-                  onClick={() => setIsAddingUser(false)}
-                >
-                  <X size={16} />
-                </button>
+                <div className="add-user-form-head">
+                  <span className="add-user-title">Add offline account</span>
+                  <button
+                    type="button"
+                    className="add-user-btn cancel"
+                    onClick={() => { setIsAddingUser(false); setNewUsername(""); }}
+                    title="Cancel"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div className="add-user-row">
+                  <input
+                    type="text"
+                    placeholder="Username"
+                    value={newUsername}
+                    onChange={e => setNewUsername(e.target.value)}
+                    autoFocus
+                    className="user-input"
+                    maxLength={16}
+                    spellCheck={false}
+                  />
+                  <button type="submit" className="add-user-btn submit" title="Add account">
+                    <Check size={16} />
+                  </button>
+                </div>
+                <span className="add-user-hint">3–16 characters. Stored locally.</span>
               </form>
             ) : currentUser ? (
               <div 
@@ -1304,85 +1416,214 @@ function App() {
               </button>
             )}
           </div>
+
+          <div
+            className="rail-resizer"
+            onPointerDown={startRailResize}
+            title="Drag to resize navigation"
+          />
         </aside>
 
         {/* Main Content Area */}
         <main className="main-content">
-          <div className="view-container">
+          <div className={`view-container ${activeTab === 'play' ? 'view-container-play' : ''}`}>
             {activeTab === 'play' && (
-              <>
-                {(playBgType === 'panorama' || (playBgType === 'custom' && customBgData)) && (
+              <div className="play-view">
+                {playBgType !== 'none' && (
                   <div className="play-bg-container">
-                    <img 
-                      src={playBgType === 'panorama' ? '/panorama.jpg' : customBgData} 
-                      alt="Background" 
-                      className="play-bg-image animate" 
+                    <img
+                      src={
+                        playBgType === 'custom'
+                          ? customBgData
+                          : playBgType === 'image'
+                            ? selectedBgImage
+                            : '/panorama.jpg'
+                      }
+                      alt=""
+                      className="play-bg-image animate"
                     />
                   </div>
                 )}
-                <div className="welcome-section" style={{ position: 'relative', zIndex: 2 }}>
-                  <span className="badge">{currentInstance ? `Minecraft ${currentInstance.version}` : 'No Instance'}</span>
-                  <h1 className="welcome-title">
-                    {currentInstance ? currentInstance.name : 'Create an Instance'}
-                  </h1>
-                  <p className="welcome-subtitle">
-                    Isolated environments: world saves, screenshots, options, and mods are stored completely separately.
-                  </p>
-                  {statusMsg && (
-                    <div className="status-message">
-                      {statusMsg}
-                    </div>
-                  )}
-                </div>
+                <div className="play-scrim" aria-hidden="true" />
 
-                <div className="play-section" style={{ position: 'relative', zIndex: 2 }}>
-                  <div className="version-selector">
-                    <span className="version-label">Current Instance</span>
-                    <div className="version-dropdown-container">
-                      <select 
-                        value={currentInstance?.name || ""} 
-                        onChange={e => {
-                          const inst = instances.find(i => i.name === e.target.value);
-                          if (inst) setCurrentInstance(inst);
-                        }}
-                        className="version-select"
-                      >
-                        {instances.map(inst => (
-                          <option key={inst.name} value={inst.name}>
-                            {inst.name} ({inst.version})
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown size={20} className="dropdown-arrow" />
-                    </div>
-                  </div>
-
-                  <div className="play-btn-container">
-                    {isDownloading || isPlaying ? (
-                      <button 
-                        className="play-btn stop-btn" 
-                        onClick={handleStop}
-                      >
-                        <Square fill="currentColor" size={20} />
-                        {isDownloading ? 'STOP LAUNCH' : 'STOP GAME'}
-                      </button>
-                    ) : (
-                      <button 
-                        className="play-btn" 
-                        onClick={handlePlay}
-                        disabled={!currentInstance}
-                      >
-                        <Play fill="currentColor" size={24} />
-                        PLAY
-                      </button>
+                <div className="play-inner">
+                  <header className="play-hero">
+                    <span className="badge">{currentInstance ? `Minecraft ${currentInstance.version}` : 'No Instance'}</span>
+                    <h1 className="welcome-title">
+                      {currentInstance ? currentInstance.name : 'Create an Instance'}
+                    </h1>
+                    <p className="welcome-subtitle">
+                      Isolated environments: world saves, screenshots, options, and mods are stored completely separately.
+                    </p>
+                    {statusMsg && (
+                      <div className="status-message">
+                        {statusMsg}
+                      </div>
                     )}
-                  </div>
+                  </header>
 
-                  <button className="quick-settings" title="Instance Settings" onClick={() => setActiveTab('instances')}>
-                    <Wrench size={24} />
-                  </button>
+                  <div className="play-dashboard">
+                    <section className="play-launch-panel glass-panel">
+                      <div className="launch-panel-head">
+                        <span className="launch-eyebrow">Ready to launch</span>
+                        <span className={`launch-state ${isPlaying ? 'live' : ''}`}>
+                          {isDownloading ? 'Preparing' : isPlaying ? 'Running' : 'Idle'}
+                        </span>
+                      </div>
+
+                      <div className="instance-strip-head">
+                        <span className="version-label">Instances</span>
+                        <button
+                          type="button"
+                          className="instance-strip-add"
+                          onClick={() => setActiveTab('instances')}
+                        >
+                          + New
+                        </button>
+                      </div>
+
+                      <div
+                        className="instance-strip"
+                        onWheel={(e) => {
+                          e.currentTarget.scrollLeft += e.deltaY;
+                        }}
+                      >
+                        {instances.length === 0 ? (
+                          <span className="instance-strip-empty">
+                            No instances yet — create one to play.
+                          </span>
+                        ) : (
+                          instances.map(inst => (
+                            <button
+                              key={inst.name}
+                              type="button"
+                              className={`instance-chip ${currentInstance?.name === inst.name ? 'active' : ''}`}
+                              onClick={() => setCurrentInstance(inst)}
+                              title={`${inst.name} (${inst.version})`}
+                            >
+                              <span className="instance-chip-icon">
+                                <Gamepad2 size={16} />
+                              </span>
+                              <span className="instance-chip-meta">
+                                <span className="instance-chip-name">{inst.name}</span>
+                                <span className="instance-chip-version">
+                                  {inst.version}
+                                  {inst.mod_loader ? ` · ${inst.mod_loader.toUpperCase()}` : ''}
+                                </span>
+                              </span>
+                              {currentInstance?.name === inst.name && (
+                                <Check size={14} className="instance-chip-check" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="play-btn-row">
+                        <div className="play-btn-container">
+                          {isDownloading || isPlaying ? (
+                            <button 
+                              className="play-btn stop-btn" 
+                              onClick={handleStop}
+                            >
+                              <Square fill="currentColor" size={20} />
+                              {isDownloading ? 'STOP LAUNCH' : 'STOP GAME'}
+                            </button>
+                          ) : (
+                            <button 
+                              className="play-btn" 
+                              onClick={handlePlay}
+                              disabled={!currentInstance}
+                            >
+                              <Play fill="currentColor" size={24} />
+                              PLAY
+                            </button>
+                          )}
+                        </div>
+
+                        <button className="quick-settings" title="Instance Settings" onClick={() => setActiveTab('instances')}>
+                          <Wrench size={20} />
+                        </button>
+                        <button className="manage-instances-btn" onClick={() => setActiveTab('instances')}>
+                          <Library size={16} />
+                          <span>Manage</span>
+                        </button>
+                      </div>
+                    </section>
+
+                    <aside className="play-instance-dock glass-panel">
+                      <div className="dock-head">
+                        <span className="dock-eyebrow">Active Instance</span>
+                        <span className={`dock-state ${isPlaying ? 'live' : ''}`}>
+                          {isPlaying ? 'Running' : 'Offline'}
+                        </span>
+                      </div>
+
+                      {currentInstance ? (
+                        <>
+                          <div className="dock-identity">
+                            <div className="dock-icon">
+                              <Gamepad2 size={22} />
+                            </div>
+                            <div className="dock-identity-meta">
+                              <h2 className="dock-name">{currentInstance.name}</h2>
+                              <span className="dock-version">Minecraft {currentInstance.version}</span>
+                            </div>
+                          </div>
+
+                          <dl className="dock-stats">
+                            <div className="dock-stat">
+                              <dt>Loader</dt>
+                              <dd>{currentInstance.mod_loader ? currentInstance.mod_loader.toUpperCase() : 'Vanilla'}</dd>
+                            </div>
+                            <div className="dock-stat">
+                              <dt>Loader ver.</dt>
+                              <dd>{currentInstance.mod_loader ? (currentInstance.mod_loader_version || 'Default') : '—'}</dd>
+                            </div>
+                            <div className="dock-stat">
+                              <dt>Mods</dt>
+                              <dd>{installedMods.length}</dd>
+                            </div>
+                          </dl>
+
+                          <div className="dock-actions">
+                            <button type="button" onClick={() => setActiveTab('mods')}>
+                              <Wrench size={16} />
+                              <span>Mods</span>
+                            </button>
+                            <button type="button" onClick={() => setActiveTab('settings')}>
+                              <Settings size={16} />
+                              <span>Settings</span>
+                            </button>
+                            <button type="button" onClick={() => handleOpenInstanceFolder(currentInstance.name)}>
+                              <FolderOpen size={16} />
+                              <span>Folder</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTab('logs');
+                                fetchLogs(currentInstance.name);
+                              }}
+                            >
+                              <Terminal size={16} />
+                              <span>Logs</span>
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="dock-empty">
+                          <Gamepad2 size={28} />
+                          <p>No instance selected.</p>
+                          <button type="button" onClick={() => setActiveTab('instances')}>
+                            Create one
+                          </button>
+                        </div>
+                      )}
+                    </aside>
+                  </div>
                 </div>
-              </>
+              </div>
             )}
 
             {activeTab === 'instances' && (
@@ -1922,11 +2163,25 @@ function App() {
 
             {activeTab === 'skins' && (
               <div className="skins-view-container">
-                <div className="skins-view-header">
-                  <h2 className="view-title">Skins Manager</h2>
-                  <p className="view-subtitle">Select, upload, and view player models in real-time 3D.</p>
-                  {statusMsg && <div className="status-message">{statusMsg}</div>}
+                <div className="skins-view-header-row">
+                  <div>
+                    <h2 className="view-title">Skins Manager</h2>
+                    <p className="view-subtitle">Upload PNG skins, preview them in 3D, and apply them per account.</p>
+                  </div>
+                  {selectedSkinUser && (
+                    <label className="theme-action-btn secondary" style={{ cursor: 'pointer' }}>
+                      <Upload size={14} />
+                      Upload skin
+                      <input
+                        type="file"
+                        accept="image/png"
+                        onChange={handleUploadSkinForUser(selectedSkinUser.username)}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                  )}
                 </div>
+                {statusMsg && <div className="status-message">{statusMsg}</div>}
 
                 <div className="skins-view-body">
                   {/* Left Column: 3D Preview */}
@@ -1945,30 +2200,60 @@ function App() {
                           <span className="selected-skin-owner">
                             Profile: {selectedSkinUser.username}
                           </span>
-                          
-                          {/* Set Active Button */}
-                          {selectedSkinUser.active_skin !== (selectedSkinName || undefined) && (
-                            <button
-                              type="button"
-                              className="set-active-skin-btn"
-                              onClick={async () => {
-                                if (selectedSkinUser) {
-                                  await handleSelectSkinForUser(selectedSkinUser.username, selectedSkinName || "");
-                                  // Refresh user state
-                                  const updatedUsers = await invoke<User[]>("get_users");
-                                  const matched = updatedUsers.find(u => u.username === selectedSkinUser.username);
-                                  if (matched) setSelectedSkinUser(matched);
-                                }
-                              }}
-                            >
-                              Apply to {selectedSkinUser.username}
-                            </button>
-                          )}
-                          {selectedSkinUser.active_skin === (selectedSkinName || undefined) && (
-                            <div className="skin-applied-badge">
-                              <Check size={12} /> Applied
-                            </div>
-                          )}
+
+                          <div className="selected-skin-actions">
+                            {selectedSkinUser.active_skin !== (selectedSkinName || undefined) ? (
+                              <button
+                                type="button"
+                                className="set-active-skin-btn"
+                                onClick={async () => {
+                                  if (selectedSkinUser) {
+                                    await handleSelectSkinForUser(selectedSkinUser.username, selectedSkinName || "");
+                                    const updatedUsers = await invoke<User[]>("get_users");
+                                    setUsers(updatedUsers);
+                                    const matched = updatedUsers.find(u => u.username === selectedSkinUser.username);
+                                    if (matched) {
+                                      setSelectedSkinUser(matched);
+                                      if (currentUser?.username === matched.username) setCurrentUser(matched);
+                                    }
+                                  }
+                                }}
+                              >
+                                Apply to {selectedSkinUser.username}
+                              </button>
+                            ) : (
+                              <div className="skin-applied-badge">
+                                <Check size={12} /> Applied
+                              </div>
+                            )}
+
+                            {selectedSkinName && (
+                              <button
+                                type="button"
+                                className="theme-action-btn secondary"
+                                onClick={async () => {
+                                  if (!window.confirm(`Delete skin '${selectedSkinName}'?`)) return;
+                                  try {
+                                    await invoke("delete_user_skin", { username: selectedSkinUser.username, skinName: selectedSkinName });
+                                    const updatedUsers = await invoke<User[]>("get_users");
+                                    setUsers(updatedUsers);
+                                    const matched = updatedUsers.find(u => u.username === selectedSkinUser.username);
+                                    if (matched) {
+                                      setSelectedSkinUser(matched);
+                                      setSelectedSkinName(matched.active_skin || null);
+                                      if (currentUser?.username === matched.username) setCurrentUser(matched);
+                                    }
+                                  } catch (err) {
+                                    console.error(err);
+                                    setStatusMsg(`Error deleting skin: ${err}`);
+                                  }
+                                }}
+                              >
+                                <Trash2 size={14} />
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ) : (
@@ -1981,29 +2266,44 @@ function App() {
 
                   {/* Right Column: List & Upload */}
                   <div className="skins-list-column">
-                    <div className="profile-select-header">
-                      <span className="profile-select-label">Active Profile</span>
-                      <div className="profile-dropdown-wrapper">
-                        <select
-                          value={selectedSkinUser?.username || ""}
-                          onChange={(e) => {
-                            const matched = users.find(u => u.username === e.target.value);
-                            if (matched) {
-                              setSelectedSkinUser(matched);
-                              setSelectedSkinName(matched.active_skin || null);
-                            }
-                          }}
-                          className="profile-select-dropdown"
+                    {users.length === 0 ? (
+                      <div className="skins-no-users">
+                        <UserPlus size={28} />
+                        <p>Add an offline account first, then upload skins for it.</p>
+                        <button
+                          type="button"
+                          className="theme-action-btn secondary"
+                          onClick={() => { setShowUserSelector(false); setIsAddingUser(true); }}
                         >
-                          {users.map(u => (
-                            <option key={u.username} value={u.username}>
-                              {u.username}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown size={16} className="dropdown-arrow-small" />
+                          <UserPlus size={14} />
+                          Add account
+                        </button>
                       </div>
-                    </div>
+                    ) : (
+                      <>
+                        <div className="profile-select-header">
+                          <span className="profile-select-label">Account</span>
+                          <div className="profile-dropdown-wrapper">
+                            <select
+                              value={selectedSkinUser?.username || ""}
+                              onChange={(e) => {
+                                const matched = users.find(u => u.username === e.target.value);
+                                if (matched) {
+                                  setSelectedSkinUser(matched);
+                                  setSelectedSkinName(matched.active_skin || null);
+                                }
+                              }}
+                              className="profile-select-dropdown"
+                            >
+                              {users.map(u => (
+                                <option key={u.username} value={u.username}>
+                                  {u.username}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown size={16} className="dropdown-arrow-small" />
+                          </div>
+                        </div>
 
                     {selectedSkinUser && (
                       <div className="skins-management-content">
@@ -2092,6 +2392,8 @@ function App() {
                         </div>
                       </div>
                     )}
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2133,7 +2435,7 @@ function App() {
                       <button
                         type="button"
                         className="logs-btn refresh"
-                        onClick={() => currentInstance && fetchLogs(currentInstance.name)}
+                        onClick={() => { logsPausedRef.current = false; currentInstance && fetchLogs(currentInstance.name); }}
                       >
                         <RefreshCw size={14} />
                         <span>Refresh</span>
@@ -2141,7 +2443,7 @@ function App() {
                       <button
                         type="button"
                         className="logs-btn clear"
-                        onClick={() => setLogsText("")}
+                        onClick={() => { logsPausedRef.current = true; setLogsText(""); }}
                       >
                         <span>Clear View</span>
                       </button>
@@ -2281,6 +2583,57 @@ function App() {
                   </div>
 
                   <div className="settings-section">
+                    <h3 className="section-title">Navigation Rail</h3>
+                    <div className="rail-settings">
+                      <div className="memory-control">
+                        <div className="label-wrapper">
+                          <label className="input-label">Rail width</label>
+                          <span className="value-display">{Math.round(railWidth)} px · {railWidth >= 140 ? 'labels on' : 'icons only'}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="76"
+                          max="280"
+                          value={railWidth}
+                          onChange={e => {
+                            const val = parseInt(e.target.value);
+                            setRailWidth(val);
+                            setRailLabels(val >= 140);
+                          }}
+                          className="settings-range"
+                        />
+                        <p className="settings-desc" style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>
+                          Drag the rail edge or use the slider. Labels appear automatically when the rail is wide enough.
+                        </p>
+                      </div>
+
+                      <div className="rail-presets">
+                        <button
+                          type="button"
+                          className={`rail-preset-btn ${railWidth <= 84 ? 'active' : ''}`}
+                          onClick={() => { setRailWidth(76); setRailLabels(false); }}
+                        >
+                          Compact
+                        </button>
+                        <button
+                          type="button"
+                          className={`rail-preset-btn ${railWidth > 120 && railWidth < 180 ? 'active' : ''}`}
+                          onClick={() => { setRailWidth(156); setRailLabels(true); }}
+                        >
+                          Comfortable
+                        </button>
+                        <button
+                          type="button"
+                          className={`rail-preset-btn ${railWidth >= 180 ? 'active' : ''}`}
+                          onClick={() => { setRailWidth(220); setRailLabels(true); }}
+                        >
+                          Wide
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="settings-section">
                     <h3 className="section-title">Launcher Theme</h3>
                     <div className="theme-controls">
                       <p className="settings-desc" style={{ marginBottom: '12px', fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -2288,17 +2641,138 @@ function App() {
                       </p>
                       
                       <div className="theme-grid">
-                        {themes.map(t => (
+                        {allThemes.map(t => {
+                          const swatchBg = themeColor(t, ['--bg', '--bg-color'], '#0d1015');
+                          const swatchSurface = themeColor(t, ['--surface', '--panel-bg'], '#16181c');
+                          const swatchBorder = themeColor(t, ['--border', '--panel-border'], 'rgba(255,255,255,0.08)');
+                          const swatchAccent = themeColor(t, ['--primary', '--accent'], '#1bd96a');
+                          const isActive = activeThemeName === t.name;
+                          return (
+                            <button
+                              key={t.name}
+                              type="button"
+                              className={`theme-swatch ${isActive ? 'active' : ''}`}
+                              onClick={() => handleThemeChange(t.name)}
+                              title={t.name}
+                            >
+                              <span
+                                className="theme-swatch-preview"
+                                style={{ background: swatchBg, borderColor: swatchBorder }}
+                              >
+                                <span
+                                  className="theme-swatch-surface"
+                                  style={{ background: swatchSurface, borderColor: swatchBorder }}
+                                >
+                                  <span
+                                    className="theme-swatch-accent"
+                                    style={{ background: swatchAccent }}
+                                  />
+                                </span>
+                              </span>
+                              <span className="theme-swatch-info">
+                                <span className="theme-swatch-name">{t.name}</span>
+                                {t.is_custom && <span className="theme-custom-badge">Custom</span>}
+                              </span>
+                              {isActive && (
+                                <span className="theme-swatch-check">
+                                  <Check size={12} />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="custom-theme-editor">
+                        <div className="custom-theme-header">
+                          <div>
+                            <span className="toggle-label">Create custom theme</span>
+                            <p className="settings-desc" style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+                              Pick colors, name it, and save. It stays on this device.
+                            </p>
+                          </div>
+                          {customThemes.some(t => t.name === activeThemeName) && (
+                            <button
+                              type="button"
+                              className="theme-action-btn secondary"
+                              onClick={() => {
+                                setCustomThemes(prev => prev.filter(t => t.name !== activeThemeName));
+                                handleThemeChange("OLED Black");
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              Delete active
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="custom-theme-row">
+                          <input
+                            type="text"
+                            className="settings-text-input custom-theme-name"
+                            placeholder="Theme name"
+                            value={customThemeName}
+                            onChange={e => setCustomThemeName(e.target.value)}
+                          />
                           <button
-                            key={t.name}
                             type="button"
-                            className={`theme-card ${activeThemeName === t.name ? 'active' : ''}`}
-                            onClick={() => handleThemeChange(t.name)}
+                            className="theme-action-btn secondary"
+                            onClick={() => {
+                              const name = customThemeName.trim() || "My Theme";
+                              const theme: Theme = {
+                                name,
+                                is_custom: true,
+                                variables: {
+                                  "--bg": customThemeDraft.bg,
+                                  "--bg-color": customThemeDraft.bg,
+                                  "--surface": customThemeDraft.surface,
+                                  "--panel-bg": customThemeDraft.surface,
+                                  "--surface-hover": customThemeDraft.border,
+                                  "--border": customThemeDraft.border,
+                                  "--panel-border": customThemeDraft.border,
+                                  "--text-primary": customThemeDraft.text,
+                                  "--text-main": customThemeDraft.text,
+                                  "--text-secondary": customThemeDraft.muted,
+                                  "--text-muted": customThemeDraft.muted,
+                                  "--primary": customThemeDraft.accent,
+                                  "--accent": customThemeDraft.accent,
+                                  "--primary-hover": customThemeDraft.accent,
+                                  "--accent-hover": customThemeDraft.accent,
+                                },
+                              };
+                              setCustomThemes(prev => [...prev.filter(t => t.name !== name), theme]);
+                              setActiveThemeName(name);
+                              applyTheme(theme);
+                              setStatusMsg(`Theme "${name}" saved.`);
+                            }}
                           >
-                            <span className="theme-card-name">{t.name}</span>
-                            {t.is_custom && <span className="theme-custom-badge">Custom</span>}
+                            <Check size={14} />
+                            Save theme
                           </button>
-                        ))}
+                        </div>
+
+                        <div className="custom-theme-colors">
+                          {([
+                            ["bg", "Background"],
+                            ["surface", "Surface"],
+                            ["border", "Border"],
+                            ["text", "Text"],
+                            ["muted", "Muted"],
+                            ["accent", "Accent"],
+                          ] as const).map(([key, label]) => (
+                            <label key={key} className="color-picker-field">
+                              <span>{label}</span>
+                              <div className="color-picker-input">
+                                <input
+                                  type="color"
+                                  value={customThemeDraft[key]}
+                                  onChange={e => setCustomThemeDraft(prev => ({ ...prev, [key]: e.target.value }))}
+                                />
+                                <code>{customThemeDraft[key]}</code>
+                              </div>
+                            </label>
+                          ))}
+                        </div>
                       </div>
 
                       <div className="theme-actions">
@@ -2326,55 +2800,82 @@ function App() {
 
                   <div className="settings-section">
                     <h3 className="section-title">Play Screen Background</h3>
-                    <div className="memory-controls" style={{ gap: '16px' }}>
-                      <div style={{ display: 'flex', gap: '12px', width: '100%' }}>
-                        <button
-                          type="button"
-                          className={`theme-card ${playBgType === 'none' ? 'active' : ''}`}
-                          style={{ flex: 1, padding: '12px' }}
-                          onClick={() => handleBgTypeChange('none')}
-                        >
-                          <span className="theme-card-name">Theme Default</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`theme-card ${playBgType === 'panorama' ? 'active' : ''}`}
-                          style={{ flex: 1, padding: '12px' }}
-                          onClick={() => handleBgTypeChange('panorama')}
-                        >
-                          <span className="theme-card-name">Minecraft Panorama</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`theme-card ${playBgType === 'custom' ? 'active' : ''}`}
-                          style={{ flex: 1, padding: '12px' }}
-                          onClick={() => handleBgTypeChange('custom')}
-                        >
-                          <span className="theme-card-name">Custom Image</span>
-                        </button>
-                      </div>
+                    <p className="settings-desc" style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+                      Pick a background for the Play screen. Images come from the bundled backgrounds folder.
+                    </p>
+                    <div className="bg-picker-grid">
+                      <button
+                        type="button"
+                        className={`bg-card ${playBgType === 'none' ? 'active' : ''}`}
+                        onClick={() => handleBgTypeChange('none')}
+                      >
+                        <span className="bg-card-preview bg-card-none">
+                          <span className="bg-card-none-label">No image</span>
+                        </span>
+                        <span className="bg-card-name">Theme Default</span>
+                      </button>
 
-                      {playBgType === 'custom' && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', marginTop: '8px' }}>
-                          <label className="theme-action-btn secondary" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', padding: '10px' }}>
-                            <Upload size={14} />
-                            Upload Custom Background
-                            <input 
-                              type="file" 
-                              accept="image/*" 
-                              onChange={handleCustomBgUpload} 
-                              style={{ display: 'none' }} 
-                            />
-                          </label>
-                          {customBgData && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-muted)', justifyContent: 'center' }}>
-                              <ImageIcon size={14} />
-                              Custom background image loaded
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        className={`bg-card ${playBgType === 'panorama' ? 'active' : ''}`}
+                        onClick={() => handleBgTypeChange('panorama')}
+                      >
+                        <span className="bg-card-preview">
+                          <img src="/panorama.jpg" alt="" />
+                        </span>
+                        <span className="bg-card-name">Panorama</span>
+                      </button>
+
+                      {backgroundList.map(bg => (
+                        <button
+                          key={bg.url}
+                          type="button"
+                          className={`bg-card ${playBgType === 'image' && selectedBgImage === bg.url ? 'active' : ''}`}
+                          onClick={() => {
+                            setSelectedBgImage(bg.url);
+                            handleBgTypeChange('image');
+                          }}
+                        >
+                          <span className="bg-card-preview">
+                            <img src={bg.url} alt="" />
+                          </span>
+                          <span className="bg-card-name">{bg.name}</span>
+                        </button>
+                      ))}
+
+                      <button
+                        type="button"
+                        className={`bg-card ${playBgType === 'custom' ? 'active' : ''}`}
+                        onClick={() => handleBgTypeChange('custom')}
+                      >
+                        <span className="bg-card-preview bg-card-none">
+                          <Upload size={18} />
+                          <span className="bg-card-none-label">Upload</span>
+                        </span>
+                        <span className="bg-card-name">Custom</span>
+                      </button>
                     </div>
+
+                    {playBgType === 'custom' && (
+                      <div className="custom-bg-upload">
+                        <label className="theme-action-btn secondary custom-bg-upload-btn">
+                          <Upload size={14} />
+                          {customBgData ? 'Change image' : 'Choose image'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleCustomBgUpload}
+                            style={{ display: 'none' }}
+                          />
+                        </label>
+                        {customBgData && (
+                          <span className="custom-bg-loaded">
+                            <ImageIcon size={14} />
+                            Custom background loaded
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <button type="submit" className="save-settings-btn">
